@@ -4,8 +4,8 @@
 class Quickframer < Formula
   desc "Frame photos with camera, lens and exposure info, from a Finder Quick Action"
   homepage "https://github.com/kimjj81/quickframer"
-  url "https://github.com/kimjj81/quickframer/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "62762955ac76598520b02e2f1a2523888ec02eb246a80c295f9a01527569f9b8"
+  url "https://github.com/kimjj81/quickframer/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "7e27102e7a9d9e4000c082aaf91703d1e564165a86d288660b579d3e7305edb0"
   license "MIT"
   head "https://github.com/kimjj81/quickframer.git", branch: "main"
 
