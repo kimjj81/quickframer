@@ -5,7 +5,7 @@ class Quickframer < Formula
   desc "YouTube-style thumbnails from photos or video clips, with a Finder Quick Action"
   homepage "https://github.com/kimjj81/quickframer"
   url "https://github.com/kimjj81/quickframer/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "REPLACE_WITH_TARBALL_SHA256"
+  sha256 "62762955ac76598520b02e2f1a2523888ec02eb246a80c295f9a01527569f9b8"
   license "MIT"
   head "https://github.com/kimjj81/quickframer.git", branch: "main"
 
