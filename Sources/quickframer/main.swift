@@ -2,54 +2,39 @@ import AppKit
 import Foundation
 
 enum Version {
-    static let string = "0.1.0"
+    static let string = "0.2.0"
 }
 
 let usage = """
-quickframer \(Version.string) — YouTube-style 1280x720 thumbnails from photos or video clips.
+quickframer \(Version.string) — put a white frame with camera / lens / exposure info around photos.
 
 USAGE
-  quickframer [options] <image-or-video>...
+  quickframer [options] <photo-or-folder>...
   quickframer install-quick-action [--binary PATH]
   quickframer uninstall-quick-action
-  quickframer templates
+  quickframer fields
 
-INPUTS
-  One or more images (jpg, png, heic, ...) or videos (mov, mp4, ...).
-  For a video the sharpest frame with a visible subject is used.
-  With several inputs, the first is treated as "before" and the last as "after".
+The photo keeps its full resolution, EXIF, colour profile and XMP. Each result is saved as a
+JPEG in a "framed" folder next to its photo; existing files are never overwritten.
+A folder means every photo directly inside it.
 
-TEXT
-  -t, --title TEXT        big headline (use \\n for a line break)
-  -s, --sub TEXT          small line above the headline
-  -b, --badge TEXT        red pill label
-      --bubble TEXT       speech bubble text (enables the "bubble" template)
-      --before-label TEXT label for the first input  (default: \(Localized.before))
-      --after-label TEXT  label for the last input   (default: \(Localized.after))
-
-LOOK
-      --accent #RRGGBB    headline colour (default #FFD640)
-      --badge-color #RRGGBB
-      --font NAME         PostScript name of the headline font (default AppleSDGothicNeo-Heavy)
-      --templates LIST    comma-separated subset, e.g. hero,split (default: every one that fits)
-      --width PX          output width, height is 9/16 of it (default 1280)
-
-OUTPUT
-  -o, --output DIR        where to write (default: "<first input>_thumbnails" next to it)
-      --reveal            select the results in Finder
-      --ask               ask for the texts in a dialog (used by the Finder Quick Action)
+OPTIONS
+  -f, --fields LIST   what to print, comma-separated, in any order:
+                      \(Field.allCases.map(\.rawValue).joined(separator: ", "))
+                      (default: the last choice made in the dialog, at first \(Field.defaults.map(\.rawValue).joined(separator: ",")))
+  -o, --output DIR    write all results to DIR instead
+      --ask           choose the fields in a dialog (used by the Finder Quick Action)
+      --reveal        select the results in Finder
   -h, --help
       --version
 """
 
 struct Options {
-    var files: [URL] = []
-    var style = Style()
-    var templates: [Template]? = nil
+    var inputs: [URL] = []
+    var fields: [Field]? = nil
     var output: URL? = nil
-    var width = 1280
-    var reveal = false
     var ask = false
+    var reveal = false
 }
 
 struct UsageError: LocalizedError {
@@ -65,94 +50,93 @@ func parse(_ args: [String]) throws -> Options {
         guard i < args.count else { throw UsageError(message: "\(flag) needs a value") }
         return args[i]
     }
-    func color(_ flag: String) throws -> CGColor {
-        let v = try next(flag)
-        guard let c = Palette.hex(v) else { throw UsageError(message: "\(flag): expected #RRGGBB, got \(v)") }
-        return c
-    }
-    func text(_ flag: String) throws -> String { try next(flag).replacingOccurrences(of: "\\n", with: "\n") }
-
     while i < args.count {
         let a = args[i]
         switch a {
-        case "-t", "--title": o.style.title = try text(a)
-        case "-s", "--sub": o.style.sub = try text(a)
-        case "-b", "--badge": o.style.badge = try text(a)
-        case "--bubble": o.style.bubble = try text(a)
-        case "--before-label": o.style.beforeLabel = try text(a)
-        case "--after-label": o.style.afterLabel = try text(a)
-        case "--accent": o.style.accent = try color(a)
-        case "--badge-color": o.style.badgeColor = try color(a)
-        case "--font": Fonts.heavyName = try next(a)
-        case "--templates":
-            let names = try next(a).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            o.templates = try names.map {
-                guard let t = Template(rawValue: $0) else {
-                    throw UsageError(message: "unknown template \($0); try: \(Template.allCases.map(\.rawValue).joined(separator: ", "))")
-                }
-                return t
-            }
-        case "--width":
-            guard let w = Int(try next(a)), (320...3840).contains(w) else { throw UsageError(message: "--width must be 320–3840") }
-            o.width = w
+        case "-f", "--fields": o.fields = try Field.parse(try next(a))
         case "-o", "--output": o.output = URL(fileURLWithPath: (try next(a) as NSString).expandingTildeInPath)
-        case "--reveal": o.reveal = true
         case "--ask": o.ask = true
+        case "--reveal": o.reveal = true
         case "-h", "--help": print(usage); exit(0)
         case "--version": print(Version.string); exit(0)
         default:
             if a.hasPrefix("-") && a.count > 1 { throw UsageError(message: "unknown option \(a)") }
-            o.files.append(URL(fileURLWithPath: (a as NSString).expandingTildeInPath).standardizedFileURL)
+            o.inputs.append(URL(fileURLWithPath: (a as NSString).expandingTildeInPath).standardizedFileURL)
         }
         i += 1
     }
     return o
 }
 
+let photoExtensions: Set<String> = ["jpg", "jpeg", "heic", "heif", "hif", "png", "tif", "tiff", "webp"]
+
+/// Files as given; folders expanded to the photos directly inside them.
+func photos(in inputs: [URL]) throws -> [URL] {
+    let fm = FileManager.default
+    var out: [URL] = []
+    for url in inputs {
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { throw UsageError(message: "not found: \(url.path)") }
+        if isDir.boolValue {
+            let items = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+            out += items.filter { photoExtensions.contains($0.pathExtension.lowercased()) }
+                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        } else {
+            out.append(url)
+        }
+    }
+    return out
+}
+
 /// `dir/name.jpg`, or `dir/name-2.jpg` etc. if taken. Never overwrites.
-func freshURL(in dir: URL, name: String) -> URL {
+func freshURL(in dir: URL, name: String, taken: inout Set<String>) -> URL {
     var url = dir.appendingPathComponent("\(name).jpg")
     var n = 2
-    while FileManager.default.fileExists(atPath: url.path) {
+    while taken.contains(url.path) || FileManager.default.fileExists(atPath: url.path) {
         url = dir.appendingPathComponent("\(name)-\(n).jpg")
         n += 1
     }
+    taken.insert(url.path)
     return url
 }
 
-func run(_ o: Options) async throws -> [URL] {
-    guard !o.files.isEmpty else { throw UsageError(message: "no input files (see --help)") }
-    let style = o.style
-
-    var shots: [Shot] = []
-    for f in o.files {
-        guard FileManager.default.fileExists(atPath: f.path) else { throw UsageError(message: "not found: \(f.path)") }
-        if (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { continue }
-        shots.append(try await Media.load(f))
-    }
-    guard !shots.isEmpty else { throw UsageError(message: "no readable images or videos") }
-
-    let wanted = o.templates ?? Template.allCases
-    let chosen = wanted.filter { $0.applies(inputs: shots.count, style: style) }
-    let skipped = wanted.filter { !chosen.contains($0) }
-    if o.templates != nil, !skipped.isEmpty {
-        FileHandle.standardError.write("skipped (needs more inputs or --bubble): \(skipped.map(\.rawValue).joined(separator: ", "))\n".data(using: .utf8)!)
+func run(_ files: [URL], fields: [Field], output: URL?) throws -> [URL] {
+    var taken = Set<String>()
+    let jobs: [(URL, URL)] = try files.map { src in
+        let dir = output ?? src.deletingLastPathComponent().appendingPathComponent("framed", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return (src, freshURL(in: dir, name: src.deletingPathExtension().lastPathComponent, taken: &taken))
     }
 
-    let first = shots[0].url
-    let outDir = o.output ?? first.deletingLastPathComponent()
-        .appendingPathComponent(first.deletingPathExtension().lastPathComponent + "_thumbnails", isDirectory: true)
-    try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
-
-    var written: [URL] = []
-    for (n, t) in chosen.enumerated() {
-        let canvas = t.render(shots, style: style, width: o.width)
-        let url = freshURL(in: outDir, name: String(format: "%02d_%@", n + 1, t.rawValue))
-        try canvas.writeJPEG(to: url)
-        written.append(url)
-        print(url.path)
+    // A few at a time: a 33 MP photo needs a few hundred MB while it is being framed.
+    final class Box: @unchecked Sendable { var results: [Result<String, Error>?] ; init(_ n: Int) { results = Array(repeating: nil, count: n) } }
+    let box = Box(jobs.count), lock = NSLock()
+    let limit = DispatchSemaphore(value: max(1, min(4, ProcessInfo.processInfo.activeProcessorCount / 2)))
+    DispatchQueue.concurrentPerform(iterations: jobs.count) { i in
+        limit.wait()
+        defer { limit.signal() }
+        let r = autoreleasepool { Result { try Frame.make(jobs[i].0, to: jobs[i].1, fields: fields) } }
+        lock.lock(); box.results[i] = r; lock.unlock()
     }
+
+    var written: [URL] = [], failures: [String] = []
+    for (i, job) in jobs.enumerated() {
+        switch box.results[i]! {
+        case .success(let caption):
+            written.append(job.1)
+            print("\(job.1.path)\t\(caption)")
+        case .failure(let e):
+            failures.append(e.localizedDescription)
+            FileHandle.standardError.write("quickframer: \(e.localizedDescription)\n".data(using: .utf8)!)
+        }
+    }
+    if written.isEmpty, let first = failures.first { throw UsageError(message: first) }
     return written
+}
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write("quickframer: \(message)\n".data(using: .utf8)!)
+    exit(1)
 }
 
 // MARK: entry point
@@ -166,43 +150,35 @@ case "install-quick-action":
         if let i = argv.firstIndex(of: "--binary"), i + 1 < argv.count { binary = argv[i + 1] }
         try QuickAction.install(binary: binary)
         print("Installed: \(QuickAction.bundleURL.path)")
-        print("Finder: right-click images or videos → Quick Actions → \(QuickAction.menuTitle)")
+        print("Finder: right-click photos or a folder → Quick Actions → \(QuickAction.menuTitle)")
         print("If it is missing: System Settings → General → Login Items & Extensions → Finder (or Extensions → Finder), and turn it on.")
-    } catch {
-        FileHandle.standardError.write("quickframer: \(error.localizedDescription)\n".data(using: .utf8)!)
-        exit(1)
-    }
+    } catch { fail(error.localizedDescription) }
 case "uninstall-quick-action":
     do {
         try QuickAction.uninstall()
         print("Removed \(QuickAction.bundleURL.path)")
-    } catch {
-        FileHandle.standardError.write("quickframer: \(error.localizedDescription)\n".data(using: .utf8)!)
-        exit(1)
-    }
-case "templates":
-    for t in Template.allCases {
-        print("\(t.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0)) \(t.minInputs)+ input(s)  \(t.summary)")
-    }
+    } catch { fail(error.localizedDescription) }
+case "fields":
+    let saved = Settings.fields
+    for f in Field.allCases { print("\(saved.contains(f) ? "*" : " ") \(f.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0)) \(f.label)") }
+    print("(* = printed by default)")
 default:
     var gui = false
     do {
-        var o = try parse(argv)
+        let o = try parse(argv)
         gui = o.ask
+        let files = try photos(in: o.inputs)
+        guard !files.isEmpty else { throw UsageError(message: o.inputs.isEmpty ? "no photos (see --help)" : "no photos in the selection") }
+        var fields = o.fields ?? Settings.fields
         if o.ask {
-            // AppKit must run on the main thread, so ask before any async work starts.
-            guard !o.files.isEmpty else { throw UsageError(message: "no input files (see --help)") }
-            guard let s = Dialog.ask(style: o.style, fileCount: o.files.count) else { exit(0) }
-            o.style = s
+            let sample = files.lazy.map(Exif.lookup).first { !$0.isEmpty }
+            guard let picked = Dialog.ask(photoCount: files.count, sample: sample) else { exit(0) }
+            fields = picked
         }
-        let written = try await run(o)
-        if o.reveal, !written.isEmpty {
-            await MainActor.run { NSWorkspace.shared.activateFileViewerSelecting(written) }
-        }
+        let written = try run(files, fields: fields, output: o.output)
+        if o.reveal, !written.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(written) }
     } catch {
-        let msg = error.localizedDescription
-        FileHandle.standardError.write("quickframer: \(msg)\n".data(using: .utf8)!)
-        if gui { await MainActor.run { Dialog.error(msg) } }
-        exit(1)
+        if gui { Dialog.error(error.localizedDescription) }
+        fail(error.localizedDescription)
     }
 }

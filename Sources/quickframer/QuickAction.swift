@@ -3,7 +3,7 @@ import Foundation
 /// Installs a Finder Quick Action (Automator service) that runs this binary on the selected files.
 enum QuickAction {
     static var menuTitle: String {
-        Localized.isKorean ? "썸네일 만들기 (QuickFramer)" : "Make Thumbnails (QuickFramer)"
+        Localized.isKorean ? "EXIF 프레임 넣기 (QuickFramer)" : "Add EXIF Frame (QuickFramer)"
     }
 
     static var servicesDir: URL {
@@ -43,10 +43,12 @@ enum QuickAction {
             "CFBundleShortVersionString": Version.string,
             "CFBundleVersion": "1",
             "NSServices": [[
+                "NSBackgroundColorName": "background",
+                "NSIconName": "NSActionTemplate",
                 "NSMenuItem": ["default": menuTitle],
                 "NSMessage": "runWorkflowAsService",
                 "NSRequiredContext": ["NSApplicationIdentifier": "com.apple.finder"],
-                "NSSendFileTypes": ["public.image", "public.movie"],
+                "NSSendFileTypes": ["public.image", "public.folder"],
             ]],
         ]
         try plist(info).write(to: contents.appendingPathComponent("Info.plist"))
@@ -114,7 +116,19 @@ enum QuickAction {
             "AMDocumentVersion": "2",
             "actions": [["action": action, "isViewVisible": true]],
             "connectors": [String: Any](),
+            // presentationMode 15 is what puts it in Finder's Quick Actions menu
+            // (and the preview pane / Touch Bar); without it, it is Services-only.
             "workflowMetaData": [
+                "applicationBundleID": "com.apple.finder",
+                "applicationBundleIDsByPath": ["/System/Library/CoreServices/Finder.app": "com.apple.finder"],
+                "applicationPath": "/System/Library/CoreServices/Finder.app",
+                "applicationPaths": ["/System/Library/CoreServices/Finder.app"],
+                "inputTypeIdentifier": "com.apple.Automator.fileSystemObject",
+                "outputTypeIdentifier": "com.apple.Automator.nothing",
+                "presentationMode": 15,
+                "processesInput": false,
+                "systemImageName": "NSActionTemplate",
+                "useAutomaticInputType": false,
                 "serviceApplicationBundleID": "com.apple.finder",
                 "serviceApplicationPath": "/System/Library/CoreServices/Finder.app",
                 "serviceInputTypeIdentifier": "com.apple.Automator.fileSystemObject",

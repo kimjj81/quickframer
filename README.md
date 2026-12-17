@@ -1,27 +1,13 @@
 # QuickFramer
 
-YouTube-style 1280×720 thumbnails from your photos or video clips, from the command line or straight from Finder's right-click menu.
+Put a clean white frame around your photos with the camera, lens and exposure printed underneath, straight from Finder's right-click menu or the command line.
 
-- **Images or videos, one or many.** For a video, QuickFramer picks the sharpest frame that shows a subject.
-- **Finds the subject.** Apple's Vision framework locates animals (down to the eyes), faces, or the most eye-catching region. Crops keep it in frame and text goes around it.
-- **Six layouts.** One run writes every layout that fits your input, so you can pick the best one or A/B test them.
-- **No dependencies.** One small native binary that uses only macOS frameworks and the built-in Apple SD Gothic Neo font, which covers Korean and Latin.
+- **Full resolution.** The photo is not resized or cropped. EXIF, GPS, XMP and the colour profile are kept, and the orientation is applied.
+- **You choose what to print:** camera, lens, focal length, aperture, shutter speed, ISO and date taken. Your choice is remembered.
+- **One photo, many photos or whole folders.** Results are JPEGs (quality 95) in a `framed` folder next to each photo. Nothing is overwritten.
+- **No dependencies.** One small native binary that uses only macOS frameworks.
 
 [한국어 설명은 아래에 있어요.](#한국어)
-
-## Layouts
-
-| Template | Inputs | What it looks like |
-|---|---|---|
-| `hero` | 1+ | Subject on the right, big headline on a dark left column |
-| `bubble` | 1+ | Full-bleed photo with a speech bubble (`--bubble`) and a headline |
-| `bold` | 1+ | Full-bleed photo with the headline along the bottom |
-| `split` | 2+ | First input ("before") and last input ("after") side by side |
-| `phone` | 2+ | First input as a card, an arrow, then the last input on a phone screen |
-| `grid` | 3+ | Collage of up to four inputs |
-
-With several inputs, the **first** is treated as *before* and the **last** as *after*. The single-photo layouts use the last input.
-A tall (portrait) photo in a wide slot is shown whole over a blurred copy of itself instead of being cropped to a sliver.
 
 ## Install
 
@@ -37,7 +23,7 @@ quickframer install-quick-action
 
 ### From source
 
-Requires Xcode 15 or later (Swift 5.9) on macOS 13 or later. Eye-level framing for animals needs macOS 14.
+Requires Xcode 15 or later (Swift 5.9) on macOS 13 or later.
 
 ```bash
 git clone https://github.com/kimjj81/quickframer.git && cd quickframer
@@ -50,8 +36,8 @@ make install PREFIX=/usr/local && quickframer install-quick-action
 ## Finder Quick Action
 
 `quickframer install-quick-action` puts `QuickFramer.workflow` in `~/Library/Services`.
-Select one or more images or videos in Finder, right-click, and choose **Quick Actions → Make Thumbnails (QuickFramer)**.
-A small window asks for the texts and remembers your last answers. The results are selected in Finder when they're ready.
+Select photos or a folder in Finder, right-click, and choose **Quick Actions → Add EXIF Frame (QuickFramer)**.
+A small window lets you tick what to print, with a preview from your first photo. When it's done, the results are selected in Finder.
 
 If the item doesn't appear, turn it on in **System Settings → General → Login Items & Extensions → Finder**. On older macOS it's under **Extensions → Finder**.
 `quickframer uninstall-quick-action` removes it.
@@ -59,38 +45,38 @@ If the item doesn't appear, turn it on in **System Settings → General → Logi
 ## Command line
 
 ```bash
-quickframer -t 'Just ask' -s 'One sentence to AI' -b 'NO EDITING APP' --bubble 'Make it an ad' before.jpg after.mov
+quickframer DSC0001.jpg DSC0002.jpg
 ```
 
-Results go to `<first input>_thumbnails/` next to the first file, as `01_hero.jpg`, `02_bubble.jpg` and so on. Existing files are never overwritten: a new run writes `01_hero-2.jpg`.
+```bash
+quickframer --fields camera,lens,shutter,date ~/Pictures/trip
+```
 
 | Option | |
 |---|---|
-| `-t, --title` | big headline; `\n` breaks the line |
-| `-s, --sub` | small line above the headline |
-| `-b, --badge` | red pill label |
-| `--bubble` | speech-bubble text; turns on the `bubble` layout |
-| `--before-label`, `--after-label` | labels for the first and last input (default BEFORE/AFTER, or 원본/완성 on a Korean system) |
-| `--accent #RRGGBB`, `--badge-color #RRGGBB` | colours |
-| `--font NAME` | PostScript name of the headline font |
-| `--templates hero,split` | only these layouts |
-| `--width 1920` | output width; height is 9/16 of it |
-| `-o, --output DIR` | output folder |
+| `-f, --fields LIST` | what to print: `camera`, `lens`, `focal`, `aperture`, `shutter`, `iso`, `date`. Default: your last choice in the window, at first `camera,lens,focal,aperture,iso` |
+| `-o, --output DIR` | write every result to DIR instead of `framed/` next to each photo |
+| `--ask` | choose the fields in a window (the Quick Action uses this) |
 | `--reveal` | select the results in Finder |
-| `--ask` | ask for the texts in a window (the Quick Action uses this) |
 
-`quickframer templates` lists the layouts.
+`quickframer fields` lists the fields and which are on.
+
+### Layout
+
+All sizes are fractions of the photo's short side: a 3.5% border on the top, left and right, and a 12% band at the bottom.
+Camera and lens go on the first line in Helvetica Neue Medium, the rest on a grey second line, both right-aligned with the photo.
+Well-known Sony model codes are printed by name (`ILCE-7M5` → `Sony α7 V`).
+An edited copy named `name_.jpeg` that lost its EXIF borrows it from `name.jpg` in the same folder.
 
 ---
 
 ## 한국어
 
-사진이나 영상 클립으로 유튜브 썸네일(1280×720)을 만들어 주는 macOS 도구예요. Finder에서 파일을 골라 오른쪽 클릭 한 번이면 돼요.
+사진에 흰 테두리를 두르고, 아래에 카메라·렌즈·촬영 정보를 넣어 주는 macOS 도구예요. Finder에서 오른쪽 클릭 한 번이면 돼요.
 
-- **사진·영상 한 개 또는 여러 개**를 넣을 수 있어요. 영상은 피사체가 보이는 가장 선명한 장면을 골라 써요.
-- **피사체를 자동으로 찾아요.** 동물은 눈 위치까지, 사람은 얼굴을 찾고, 그 밖에는 눈에 띄는 영역을 찾아요. 피사체는 화면 안에 두고 글씨는 그 옆에 놓아요.
-- **레이아웃 6종**을 한 번에 만들어서 고르거나 YouTube에서 A/B 테스트하기 좋아요.
-- 다른 프로그램이 필요 없는 **네이티브 실행 파일 하나**예요.
+- 사진은 **원본 해상도 그대로**예요. 자르거나 줄이지 않고, EXIF·GPS·XMP·색 프로필도 그대로 남아요.
+- **넣을 정보를 고를 수 있어요.** 카메라, 렌즈, 초점거리, 조리개, 셔터 속도, ISO, 촬영 날짜. 고른 설정은 기억해요.
+- 사진 한 장, 여러 장, 폴더째로 할 수 있어요. 결과는 사진 옆 `framed` 폴더에 JPEG로 저장되고, 있던 파일은 덮어쓰지 않아요.
 
 ```bash
 brew install kimjj81/tap/quickframer
@@ -100,10 +86,8 @@ brew install kimjj81/tap/quickframer
 quickframer install-quick-action
 ```
 
-설치한 뒤 Finder에서 사진이나 영상을 고르고 **오른쪽 클릭 → 빠른 동작 → 썸네일 만들기 (QuickFramer)** 를 누르면 돼요. 큰 글씨, 작은 글씨, 빨간 라벨, 말풍선 문구를 묻는 창이 뜨고, 다 만들면 Finder에서 결과 파일이 선택돼요.
+설치한 뒤 Finder에서 사진이나 폴더를 고르고 **오른쪽 클릭 → 빠른 동작 → EXIF 프레임 넣기 (QuickFramer)** 를 누르세요. 넣을 정보를 고르는 창이 뜨고, 다 만들면 Finder에서 결과 파일이 선택돼요.
 메뉴에 안 보이면 **시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램 → Finder** 에서 켜 주세요.
-
-여러 파일을 고르면 **처음 파일이 원본, 마지막 파일이 완성본**이 돼요.
 
 ## License
 

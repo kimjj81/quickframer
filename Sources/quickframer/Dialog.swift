@@ -1,8 +1,20 @@
 import AppKit
 
+/// The fields chosen last time, shared by the dialog and the command line.
+enum Settings {
+    private static let store = UserDefaults(suiteName: "dev.studiojin.quickframer") ?? .standard
+
+    static var fields: [Field] {
+        get {
+            guard let names = store.stringArray(forKey: "fields") else { return Field.defaults }
+            return names.compactMap(Field.init(rawValue:))
+        }
+        set { store.set(newValue.map(\.rawValue), forKey: "fields") }
+    }
+}
+
 /// Native prompt used by the Finder Quick Action, which can only pass file paths.
 enum Dialog {
-    private static let defaults = UserDefaults(suiteName: "dev.studiojin.quickframer") ?? .standard
     private static var ko: Bool { Localized.isKorean }
 
     static func prepareApp() {
@@ -11,61 +23,58 @@ enum Dialog {
         app.activate(ignoringOtherApps: true)
     }
 
-    /// Asks for the texts. Returns nil when the user cancels. Remembers the last answers.
-    static func ask(style: Style, fileCount: Int) -> Style? {
+    /// Asks which fields to print. Returns nil on cancel; saves the choice otherwise.
+    static func ask(photoCount: Int, sample: Exif?) -> [Field]? {
         prepareApp()
-        let fields: [(key: String, label: String, placeholder: String, value: String)] = [
-            ("title", ko ? "큰 글씨" : "Title", ko ? "예: 말로만 편집" : "e.g. Edited by talking", style.title),
-            ("sub", ko ? "작은 글씨 (선택)" : "Small line (optional)", ko ? "예: AI한테 딱 한마디" : "e.g. One sentence to AI", style.sub),
-            ("badge", ko ? "빨간 라벨 (선택)" : "Red label (optional)", ko ? "예: 편집 프로그램 0번" : "e.g. Zero editing apps", style.badge),
-            ("bubble", ko ? "말풍선 (선택)" : "Speech bubble (optional)", ko ? "예: 광고처럼 만들어줘" : "e.g. Make it an ad", style.bubble),
-        ]
-        // Fixed frames instead of Auto Layout: NSAlert clips accessory views whose size it can't read up front.
-        let width: CGFloat = 340, labelH: CGFloat = 17, fieldH: CGFloat = 24, gap: CGFloat = 4, groupGap: CGFloat = 12
-        let height = CGFloat(fields.count) * (labelH + gap + fieldH) + CGFloat(fields.count - 1) * groupGap
+        let chosen = Settings.fields
+        // Fixed frames: NSAlert clips accessory views it can't measure up front.
+        let width: CGFloat = 320, rowH: CGFloat = 22, previewH: CGFloat = 40
+        let height = CGFloat(Field.allCases.count) * rowH + (sample == nil ? 0 : previewH + 8)
         let container = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        var inputs: [String: NSTextField] = [:]
-        var y = height
-        for f in fields {
-            y -= labelH
-            let label = NSTextField(labelWithString: f.label)
-            label.font = .boldSystemFont(ofSize: 12)
-            label.frame = NSRect(x: 0, y: y, width: width, height: labelH)
-            y -= gap + fieldH
-            let input = NSTextField(frame: NSRect(x: 0, y: y, width: width, height: fieldH))
-            input.stringValue = f.value.isEmpty ? (defaults.string(forKey: f.key) ?? "") : f.value
-            input.placeholderString = f.placeholder
-            container.addSubview(label)
-            container.addSubview(input)
-            inputs[f.key] = input
-            y -= groupGap
+
+        let preview = NSTextField(wrappingLabelWithString: "")
+        preview.font = .systemFont(ofSize: 11)
+        preview.textColor = .secondaryLabelColor
+        preview.frame = NSRect(x: 0, y: 0, width: width, height: previewH)
+
+        var boxes: [(Field, NSButton)] = []
+        let handler = PreviewUpdater()
+        handler.update = { [preview] in
+            guard let sample else { return }
+            let picked = boxes.filter { $0.1.state == .on }.map(\.0)
+            let (t, d) = sample.lines(picked)
+            let text = [t, d].filter { !$0.isEmpty }.joined(separator: "\n")
+            preview.stringValue = text.isEmpty ? (ko ? "(글씨 없이 프레임만)" : "(frame only, no text)") : text
         }
-        // Tab moves through the fields in order.
-        let order = fields.compactMap { inputs[$0.key] }
-        for (a, b) in zip(order, order.dropFirst()) { a.nextKeyView = b }
+        var y = height
+        for f in Field.allCases {
+            y -= rowH
+            let box = NSButton(checkboxWithTitle: f.label, target: handler, action: #selector(PreviewUpdater.changed))
+            box.state = chosen.contains(f) ? .on : .off
+            if let v = sample?.values[f] { box.title = "\(f.label)  —  \(v)" }
+            box.frame = NSRect(x: 0, y: y, width: width, height: rowH)
+            container.addSubview(box)
+            boxes.append((f, box))
+        }
+        if sample != nil { container.addSubview(preview) }
+        handler.changed()
 
         let alert = NSAlert()
-        alert.messageText = "QuickFramer"
+        alert.messageText = ko ? "EXIF 프레임" : "EXIF frame"
+        if let icon = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 40, weight: .regular)) { alert.icon = icon }
         alert.informativeText = ko
-            ? "\(fileCount)개 파일로 1280×720 썸네일을 만들어요. 줄바꿈은 \\n 으로 넣을 수 있어요."
-            : "Making 1280×720 thumbnails from \(fileCount) file(s). Use \\n for a line break."
+            ? "사진 \(photoCount)장에 넣을 정보를 고르세요. 결과는 원본 옆 framed 폴더에 저장돼요."
+            : "Choose what to print on \(photoCount) photo(s). Results go to a \"framed\" folder next to them."
         alert.accessoryView = container
         alert.addButton(withTitle: ko ? "만들기" : "Make")
         alert.addButton(withTitle: ko ? "취소" : "Cancel")
-        alert.window.initialFirstResponder = inputs["title"]
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let answer = withExtendedLifetime(handler) { alert.runModal() }
+        guard answer == .alertFirstButtonReturn else { return nil }
 
-        var out = style
-        func value(_ k: String) -> String {
-            let v = inputs[k]?.stringValue.trimmingCharacters(in: .whitespaces) ?? ""
-            defaults.set(v, forKey: k)
-            return v.replacingOccurrences(of: "\\n", with: "\n")
-        }
-        out.title = value("title")
-        out.sub = value("sub")
-        out.badge = value("badge")
-        out.bubble = value("bubble")
-        return out
+        let picked = boxes.filter { $0.1.state == .on }.map(\.0)
+        Settings.fields = picked
+        return picked
     }
 
     static func error(_ message: String) {
@@ -76,4 +85,10 @@ enum Dialog {
         alert.informativeText = message
         alert.runModal()
     }
+}
+
+/// Target for the checkboxes; NSButton holds its target weakly.
+final class PreviewUpdater: NSObject {
+    var update: () -> Void = {}
+    @objc func changed() { update() }
 }

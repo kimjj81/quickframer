@@ -10,10 +10,8 @@ let package = Package(
             path: "Sources/quickframer",
             linkerSettings: [
                 .linkedFramework("AppKit"),
-                .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreText"),
                 .linkedFramework("ImageIO"),
-                .linkedFramework("Vision"),
             ]
         ),
     ]
